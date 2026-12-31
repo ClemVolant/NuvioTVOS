@@ -1,0 +1,23 @@
+name: Remote tvOS tests
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event.repository.private == false
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - name: Check out audited revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 69aee65aa7926fea61f87609279f4964f33bcc41
+          persist-credentials: false
+      - name: Install XcodeGen
+{"name":"Remote tvOS tests","on":{"workflow_dispatch":{}},"permissions":{"contents":"read"},"jobs":{"test":{"if":"github.event.repository.private == false","runs-on":"xcode-27","timeout-minutes":60,"steps":[{"uses":"actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683","with":{"ref":"69aee65aa7926fea61f87609279f4964f33bcc41","persist-credentials":false}},{"run":"brew install xcodegen"},{"run":"bash Scripts/fetch-mpv.sh"},{"run":"xcodegen generate"},{"run":"xcodebuild -project NuvioTVOS.xcodeproj -scheme NuvioTVOS -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' CODE_SIGNING_ALLOWED=NO test"}]}}}      - name: Fetch playback frameworks
+        run: bash Scripts/fetch-mpv.sh
+      - name: Generate project
+        run: xcodegen generate
+      - name: Run simulator tests
+        run: xcodebuild -project NuvioTVOS.xcodeproj -scheme NuvioTVOS -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' CODE_SIGNING_ALLOWED=NO test
