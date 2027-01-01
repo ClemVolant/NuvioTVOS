@@ -1,0 +1,39 @@
+# Manual opt-in only. The project is not connected to CircleCI by this file.
+version: 2.1
+parameters:
+  run_tvos:
+    type: boolean
+    default: false
+jobs:
+  test-tvos:
+    macos:
+      xcode: 27.3.0
+    resource_class: m4pro.medium
+    steps:
+      - run:
+          name: Fetch public audited revision
+          command: |
+            git clone https://github.com/ClemVolant/NuvioTVOS.git project
+            cd project
+            git checkout --detach 593b176854acb700a8794303e1311b765acafdb9
+            test "$(git rev-parse HEAD)" = "593b176854acb700a8794303e1311b765acafdb9"
+      - run:
+          name: Prepare verified media dependencies
+          command: |
+            cd project
+            brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+            bash Scripts/fetch-mpv.sh
+            xcodegen generate
+      - run:
+          name: Test on Apple TV simulator without signing
+          no_output_timeout: 10m
+          command: |
+            cd project
+            xcodebuild -project NuvioTVOS.xcodeproj -scheme NuvioTVOS \
+              -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
+              CODE_SIGNING_ALLOWED=NO test
+workflows:
+  manual-tvos:
+    when: << pipeline.parameters.run_tvos >>
+    jobs:
+      - test-tvos
