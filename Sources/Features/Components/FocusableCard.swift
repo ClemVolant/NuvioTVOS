@@ -454,10 +454,19 @@ enum RailFocusKey {
     }
 }
 
+/// Home owns this cache so a lazily removed rail does not forget its last card.
+final class RailFocusCache {
+    private var values: [String: String] = [:]
+    func remembered(for scope: String) -> String? { values[scope] }
+    func remember(_ key: String, for scope: String) { values[scope] = key }
+    func reset() { values.removeAll() }
+}
+
 extension EnvironmentValues {
     /// Bumped by a screen that sends focus back to its top, so every rail forgets where it was
     /// left and the first one does not pull focus off its first card.
     @Entry var railFocusGeneration = 0
+    @Entry var railFocusCache: RailFocusCache? = nil
 }
 
 extension View {
@@ -469,9 +478,10 @@ extension View {
     func railFocusMemory(
         _ focus: FocusState<String?>.Binding,
         keys: [String],
-        preferred: String? = nil
+        preferred: String? = nil,
+        scope: String? = nil
     ) -> some View {
-        modifier(RailFocusMemory(focus: focus, keys: keys, preferred: preferred))
+        modifier(RailFocusMemory(focus: focus, keys: keys, preferred: preferred, scope: scope))
     }
 }
 
@@ -480,9 +490,11 @@ extension View {
 /// arrive and, when it came from outside, moves it on to the card it should have landed on.
 private struct RailFocusMemory: ViewModifier {
     @Environment(\.railFocusGeneration) private var generation
+    @Environment(\.railFocusCache) private var cache
     let focus: FocusState<String?>.Binding
     let keys: [String]
     let preferred: String?
+    let scope: String?
     @State private var remembered: String?
 
     func body(content: Content) -> some View {
@@ -491,13 +503,16 @@ private struct RailFocusMemory: ViewModifier {
             .onChange(of: focus.wrappedValue) { old, new in
                 guard let new, keys.contains(new) else { return }
                 let enteredFromOutside = old.map { !keys.contains($0) } ?? true
-                let target = [remembered, preferred].lazy
+                let saved = scope.flatMap { cache?.remembered(for: $0) } ?? remembered
+                let target = [saved, preferred].lazy
                     .compactMap { $0 }.first(where: keys.contains) ?? keys.first
                 if enteredFromOutside, let target, target != new {
                     focus.wrappedValue = target
                     remembered = target
+                    if let scope { cache?.remember(target, for: scope) }
                 } else {
                     remembered = new
+                    if let scope { cache?.remember(new, for: scope) }
                 }
             }
     }

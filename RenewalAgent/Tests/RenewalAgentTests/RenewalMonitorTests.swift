@@ -66,7 +66,7 @@ final class RenewalMonitorTests: XCTestCase {
         let monitor = RenewalMonitor(store: store, operation: operation, verifier: verifier)
         let result = await monitor.check(now: now, deviceAvailable: false)
         let calls = await verifier.calls
-        XCTAssertEqual(result, .planned(.verificationRequired))
+        XCTAssertEqual(result, .planned(.waitForVerificationDevice(fallback: now.addingTimeInterval(1_800))))
         XCTAssertEqual(calls, 0)
     }
 }

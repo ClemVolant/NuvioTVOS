@@ -35,7 +35,9 @@ final class ProfilePinUITests: XCTestCase {
 
     /// The chooser opens on the primary; the locked profile is the one to its right.
     private func openPinChallenge() {
-        XCTAssertTrue(wait { app.buttons["Alex"].exists }, "the chooser never appeared")
+        // The stable identifier is independent of the localized spoken Locked status.
+        XCTAssertTrue(wait { app.buttons["profile.harness.locked"].exists },
+                      "the chooser never appeared")
         XCUIRemote.shared.press(.right)
         usleep(400_000)
         XCUIRemote.shared.press(.select)

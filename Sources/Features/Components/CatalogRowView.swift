@@ -42,7 +42,7 @@ struct CatalogRowView: View {
             }
         }
         .padding(.vertical, NuvioTheme.components.row.verticalPadding)
-        .railFocusMemory(focus, keys: items.map(key))
+        .railFocusMemory(focus, keys: items.map(key), scope: focusScope)
         .focusSection()
     }
 
@@ -203,7 +203,7 @@ struct ContinueWatchingRow: View {
             .clippedHorizontalScroller()
         }
         .padding(.vertical, NuvioTheme.components.row.verticalPadding)
-        .railFocusMemory(focus, keys: entries.map(key))
+        .railFocusMemory(focus, keys: entries.map(key), scope: focusScope)
         .focusSection()
     }
 }

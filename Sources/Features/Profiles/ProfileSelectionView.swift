@@ -150,6 +150,7 @@ struct ProfileSelectionView: View {
         }
         .buttonStyle(NuvioRowButtonStyle(cornerRadius: NuvioTheme.radii.lg))
         .focused($focusedProfileId, equals: profile.id)
+        .accessibilityIdentifier("profile.\(profile.id)")
         .accessibilityLabel(
             profile.isLocked
                 ? "\(profile.name), \(L10n.text("accessibility.locked", fallback: "Locked"))"

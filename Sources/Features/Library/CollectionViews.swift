@@ -144,7 +144,7 @@ struct CollectionRail: View {
             }
             .clippedHorizontalScroller()
         }
-        .railFocusMemory(focus, keys: collection.folders.map(key))
+        .railFocusMemory(focus, keys: collection.folders.map(key), scope: focusScope)
         .focusSection()
     }
 }

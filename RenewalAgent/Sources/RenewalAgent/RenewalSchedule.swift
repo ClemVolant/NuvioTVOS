@@ -4,6 +4,7 @@ import Foundation
 public enum RenewalSchedule: Equatable, Sendable {
     case expiryRequired
     case verificationRequired
+    case waitForVerificationDevice(fallback: Date)
     case checkAt(Date)
     case waitForDevice(fallback: Date)
     case checkNow
@@ -27,7 +28,8 @@ public struct RenewalSchedulePlanner: Sendable {
         case .missingExpiry:
             return .expiryRequired
         case .verificationRequired:
-            return .verificationRequired
+            return deviceAvailable ? .verificationRequired :
+                .waitForVerificationDevice(fallback: now.addingTimeInterval(deviceCheckInterval))
         case .waitUntil(let date):
             return .checkAt(date)
         case .retryWhenDeviceAvailable:

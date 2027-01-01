@@ -164,6 +164,7 @@ struct HomeRailList: View {
     @FocusState private var focusedCardKey: String?
     @State private var didClaimInitialFocus = false
     @State private var railFocusGeneration = 0
+    @State private var railFocusCache = RailFocusCache()
     /// Bumped when an episode airs, so the rail is worked out again against the new time.
     @State private var releaseTick = 0
 
@@ -240,6 +241,7 @@ struct HomeRailList: View {
         return {
             // Back at the top is a fresh start: every rail forgets where it was left, or the
             // first would pull focus on to the card it was last left on.
+            railFocusCache.reset()
             railFocusGeneration += 1
             moveFocus(to: top, using: scroller, scrollingToTop: true)
         }
@@ -432,6 +434,7 @@ struct HomeRailList: View {
         // value set closer to the leaf wins, so the order of these two modifiers is not a race.
         .customPosterScreen(.home, settings: settings)
         .environment(\.railFocusGeneration, railFocusGeneration)
+        .environment(\.railFocusCache, railFocusCache)
         // Claim focus for the content the moment there is a card to hold it. Without this the
         // sidebar pill — the only focusable view while the catalogs load — keeps focus and the
         // panel stays bloomed open, which is not how the app starts on Android.
