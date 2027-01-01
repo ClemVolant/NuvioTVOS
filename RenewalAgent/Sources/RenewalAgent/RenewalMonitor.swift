@@ -16,6 +16,7 @@ public actor RenewalMonitor {
     private let coordinator: RenewalCoordinator
     private let verifier: any RenewalVerifier
     private let planner: RenewalSchedulePlanner
+    private let clock: @Sendable () -> Date
     private var running = false
     // In-memory throttle only; durable retry timing remains a future responsibility.
     private var verificationRetryNotBefore: Date?
@@ -27,6 +28,7 @@ public actor RenewalMonitor {
         self.coordinator = RenewalCoordinator(store: store, operation: operation, policy: policy, clock: clock)
         self.verifier = verifier
         self.planner = RenewalSchedulePlanner(policy: policy)
+        self.clock = clock
     }
 
     /// Performs at most one recovery or renewal, then recalculates from saved state.
