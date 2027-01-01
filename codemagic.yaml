@@ -9,9 +9,9 @@ workflows:
       - name: Select reviewed source revision
         script: |
           set -eu
-          git fetch --depth=1 origin 66858d04d1e473a04ce70c2d6a0017426fd75f8c
-          git checkout --detach 66858d04d1e473a04ce70c2d6a0017426fd75f8c
-          test "$(git rev-parse HEAD)" = "66858d04d1e473a04ce70c2d6a0017426fd75f8c"
+          git fetch --depth=1 origin dca7fca8ac3c0f4d7537aee8d03235a8b03184c0
+          git checkout --detach dca7fca8ac3c0f4d7537aee8d03235a8b03184c0
+          test "$(git rev-parse HEAD)" = "dca7fca8ac3c0f4d7537aee8d03235a8b03184c0"
       - name: Prepare verified dependencies
         script: |
           set -eu
