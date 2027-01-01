@@ -4,6 +4,7 @@ import Foundation
 public enum RenewalSchedule: Equatable, Sendable {
     case expiryRequired
     case verificationRequired
+    case retryVerificationAt(Date)
     case waitForVerificationDevice(fallback: Date)
     case checkAt(Date)
     case waitForDevice(fallback: Date)

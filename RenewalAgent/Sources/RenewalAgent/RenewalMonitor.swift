@@ -17,6 +17,8 @@ public actor RenewalMonitor {
     private let verifier: any RenewalVerifier
     private let planner: RenewalSchedulePlanner
     private var running = false
+    // In-memory throttle only; durable retry timing remains a future responsibility.
+    private var verificationRetryNotBefore: Date?
 
     public init(store: any RenewalStateStore, operation: any RenewalOperation,
                 verifier: any RenewalVerifier, policy: RenewalPolicy = RenewalPolicy(),
@@ -35,12 +37,21 @@ public actor RenewalMonitor {
         defer { running = false }
         let state: RenewalState
         do { state = try await store.load() } catch { return .stateUnavailable }
+        if state.pendingVerification, let retry = verificationRetryNotBefore, now < retry {
+            return .planned(.retryVerificationAt(retry))
+        }
         let schedule = planner.plan(state: state, now: now, deviceAvailable: deviceAvailable)
         switch schedule {
         case .verificationRequired:
             // Avoid querying a device known to be unavailable.
             guard deviceAvailable else { return .planned(schedule) }
             let result = await coordinator.recover(using: verifier)
+            if result == .verificationFailed || result == .stateUnavailable {
+                let retry = clock().addingTimeInterval(planner.deviceCheckInterval)
+                verificationRetryNotBefore = retry
+                return .recovered(result, next: .retryVerificationAt(retry))
+            }
+            verificationRetryNotBefore = nil
             return .recovered(result, next: await nextSchedule(now: now, deviceAvailable: deviceAvailable))
         case .checkNow:
             let result = await coordinator.run(now: now, deviceAvailable: deviceAvailable)
