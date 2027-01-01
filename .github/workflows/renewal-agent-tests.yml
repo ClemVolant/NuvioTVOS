@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dev/renewal-agent
+      - dev/renewal-schedule
   pull_request:
     paths:
       - 'RenewalAgent/**'
