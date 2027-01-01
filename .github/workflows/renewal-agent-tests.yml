@@ -1,0 +1,26 @@
+name: Renewal agent tests
+
+on:
+  push:
+    branches:
+      - dev/renewal-agent
+  pull_request:
+    paths:
+      - 'RenewalAgent/**'
+      - '.github/workflows/renewal-agent-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test renewal policy and coordinator
+        run: swift test --package-path RenewalAgent

@@ -10,41 +10,34 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENDOR="$ROOT/Vendor"
-VERSION="1.0.0"
+LOCK="$ROOT/Scripts/mpv-artifacts.lock"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-FRAMEWORKS=(
-  "mpvkit/MPVKit:Libmpv" "mpvkit/MPVKit:Libavcodec" "mpvkit/MPVKit:Libavdevice"
-  "mpvkit/MPVKit:Libavfilter" "mpvkit/MPVKit:Libavformat" "mpvkit/MPVKit:Libavutil"
-  "mpvkit/MPVKit:Libswresample" "mpvkit/MPVKit:Libswscale"
-  "mpvkit/gnutls-build:gmp" "mpvkit/gnutls-build:gnutls" "mpvkit/gnutls-build:hogweed"
-  "mpvkit/gnutls-build:nettle" "mpvkit/lcms2-build:lcms2" "mpvkit/libass-build:Libass"
-  "mpvkit/libass-build:Libfreetype" "mpvkit/libass-build:Libfribidi"
-  "mpvkit/libass-build:Libharfbuzz" "mpvkit/libass-build:Libunibreak"
-  "mpvkit/libbluray-build:Libbluray" "mpvkit/libdav1d-build:Libdav1d"
-  "mpvkit/libdovi-build:Libdovi" "mpvkit/libplacebo-build:Libplacebo"
-  "mpvkit/libshaderc-build:Libshaderc_combined" "mpvkit/libuavs3d-build:Libuavs3d"
-  "mpvkit/libuchardet-build:Libuchardet" "mpvkit/moltenvk-build:MoltenVK"
-  "mpvkit/openssl-build:Libcrypto" "mpvkit/openssl-build:Libssl"
-)
-
-mkdir -p "$VENDOR"
-echo "Fetching ${#FRAMEWORKS[@]} xcframeworks into Vendor/ …"
-
-for entry in "${FRAMEWORKS[@]}"; do
-  repo="${entry%%:*}"
-  name="${entry##*:}"
-  [ -d "$VENDOR/$name.xcframework" ] && { echo "  · $name (present)"; continue; }
+mkdir -p "$TMP/frameworks"
+echo "Fetching and verifying locked xcframeworks …"
+while read -r name checksum url; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  # Never silently reuse an unverified pre-existing framework.
+  if [ -e "$VENDOR/$name.xcframework" ]; then
+    echo "Refusing to overwrite existing $name.xcframework" >&2
+    exit 1
+  fi
   echo "  ↓ $name"
-  curl -sL --retry 3 --retry-delay 2 -o "$TMP/$name.zip" \
-    "https://github.com/$repo/releases/download/$VERSION/$name.xcframework.zip"
-  unzip -q -o "$TMP/$name.zip" -d "$VENDOR/"
-done
+  curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
+    -o "$TMP/$name.zip" "$url"
+  actual="$(shasum -a 256 "$TMP/$name.zip" | cut -d ' ' -f 1)"
+  if [ "$actual" != "$checksum" ]; then
+    echo "Checksum mismatch for $name" >&2
+    exit 1
+  fi
+  unzip -q "$TMP/$name.zip" -d "$TMP/frameworks"
+  [ -d "$TMP/frameworks/$name.xcframework" ] || { echo "Missing $name framework" >&2; exit 1; }
+done < "$LOCK"
 
 # Keep only tvOS slices, and rewrite each Info.plist so it matches what is left on disk —
 # Xcode refuses an xcframework whose plist lists a slice that is not there.
-python3 - "$VENDOR" <<'PY'
+python3 - "$TMP/frameworks" <<'PY'
 import plistlib, shutil, sys, pathlib
 vendor = pathlib.Path(sys.argv[1])
 for fw in sorted(vendor.glob("*.xcframework")):
@@ -61,7 +54,12 @@ for fw in sorted(vendor.glob("*.xcframework")):
     ]
     plist.write_bytes(plistlib.dumps(data))
     if not data["AvailableLibraries"]:
-        print(f"warning: {fw.name} has no tvOS slice", file=sys.stderr)
+        raise SystemExit(f"{fw.name} has no tvOS slice")
 PY
 
+mkdir -p "$VENDOR"
+while read -r name checksum url; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  mv -n "$TMP/frameworks/$name.xcframework" "$VENDOR/"
+done < "$LOCK"
 echo "Done. $(du -sh "$VENDOR" | cut -f1) in Vendor/"
