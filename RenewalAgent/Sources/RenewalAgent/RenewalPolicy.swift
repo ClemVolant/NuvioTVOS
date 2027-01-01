@@ -3,6 +3,7 @@ import Foundation
 /// A decision only. This type does not schedule, sign, install, or access an account.
 public enum RenewalDecision: Equatable, Sendable {
     case missingExpiry
+    case verificationRequired
     case waitUntil(Date)
     case retryWhenDeviceAvailable
     case ready

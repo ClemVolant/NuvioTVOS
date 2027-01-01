@@ -3,6 +3,7 @@ import Foundation
 /// A scheduling instruction, not a timer or an installation operation.
 public enum RenewalSchedule: Equatable, Sendable {
     case expiryRequired
+    case verificationRequired
     case checkAt(Date)
     case waitForDevice(fallback: Date)
     case checkNow
@@ -25,6 +26,8 @@ public struct RenewalSchedulePlanner: Sendable {
         switch state.decision(using: policy, now: now, deviceAvailable: deviceAvailable) {
         case .missingExpiry:
             return .expiryRequired
+        case .verificationRequired:
+            return .verificationRequired
         case .waitUntil(let date):
             return .checkAt(date)
         case .retryWhenDeviceAvailable:

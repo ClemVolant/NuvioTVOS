@@ -33,4 +33,11 @@ final class RenewalScheduleTests: XCTestCase {
         XCTAssertEqual(planner.plan(state: state, now: Date(timeIntervalSince1970: 930),
                                     deviceAvailable: true), .checkNow)
     }
+
+    func testPendingAttemptCannotBeScheduledUntilVerified() {
+        var state = RenewalState(expiry: expiry)
+        state.recordAttempt(at: Date(timeIntervalSince1970: 900))
+        XCTAssertEqual(planner.plan(state: state, now: Date(timeIntervalSince1970: 999),
+                                    deviceAvailable: true), .verificationRequired)
+    }
 }

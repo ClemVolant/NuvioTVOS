@@ -7,13 +7,17 @@ private enum TestError: Error { case expected }
 private actor MemoryStore: RenewalStateStore {
     var state: RenewalState
     var failSave = false
-    init(_ state: RenewalState, failSave: Bool = false) {
+    var failOnSave: Int?
+    var saves = 0
+    init(_ state: RenewalState, failSave: Bool = false, failOnSave: Int? = nil) {
         self.state = state
         self.failSave = failSave
+        self.failOnSave = failOnSave
     }
     func load() async throws -> RenewalState { state }
     func save(_ state: RenewalState) async throws {
-        if failSave { throw TestError.expected }
+        saves += 1
+        if failSave || failOnSave == saves { throw TestError.expected }
         self.state = state
     }
 }
@@ -50,6 +54,20 @@ final class RenewalCoordinatorTests: XCTestCase {
         let state = try await store.load()
         XCTAssertEqual(result, .operationFailed)
         XCTAssertEqual(state.lastAttempt, now)
+        XCTAssertTrue(state.pendingVerification)
+    }
+
+    func testLostSuccessStateRequiresVerificationBeforeAnotherAttempt() async throws {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let store = MemoryStore(RenewalState(expiry: now), failOnSave: 2)
+        let operation = TestOperation(expiry: now.addingTimeInterval(100))
+        let coordinator = RenewalCoordinator(store: store, operation: operation, clock: { now })
+        let first = await coordinator.run(now: now, deviceAvailable: true)
+        let second = await coordinator.run(now: now.addingTimeInterval(100_000), deviceAvailable: true)
+        let calls = await operation.calls
+        XCTAssertEqual(first, .stateUnavailable)
+        XCTAssertEqual(second, .deferred(.verificationRequired))
+        XCTAssertEqual(calls, 1)
     }
 
     func testExpiredResultIsNotRecordedAsSuccess() async throws {
