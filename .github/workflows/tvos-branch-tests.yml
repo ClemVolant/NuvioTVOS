@@ -1,0 +1,27 @@
+name: tvOS branch tests
+on:
+  push:
+    branches: [dev/renewal-agent]
+permissions:
+  contents: read
+jobs:
+  runner-diagnostic:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'GitHub standard runner is available'
+  tvos:
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27
+        run: xcodebuild -version | grep -q '^Xcode 27\.'
+      - run: brew install xcodegen
+      - run: bash Scripts/fetch-mpv.sh
+      - run: xcodegen generate
+      - run: xcodebuild -project NuvioTVOS.xcodeproj -scheme NuvioTVOS -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' CODE_SIGNING_ALLOWED=NO test
