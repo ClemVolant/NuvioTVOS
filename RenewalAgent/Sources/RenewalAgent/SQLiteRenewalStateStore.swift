@@ -55,12 +55,24 @@ public actor SQLiteRenewalStateStore: RenewalStateStore {
     }
 
     public func save(_ state: RenewalState) async throws {
+        _ = try write(state, onlyIfMissing: false)
+    }
+
+    /// Atomically initializes missing state without replacing an existing record.
+    public func initializeIfMissing(_ state: RenewalState) async throws -> Bool {
+        try write(state, onlyIfMissing: true)
+    }
+
+    private func write(_ state: RenewalState, onlyIfMissing: Bool) throws -> Bool {
         let snapshot = RenewalStateSnapshot(state: state)
         do { _ = try snapshot.restore() } catch { throw RenewalStoreError.invalidState }
         let data: Data
         do { data = try JSONEncoder().encode(snapshot) } catch { throw RenewalStoreError.invalidState }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(database.handle, "INSERT OR REPLACE INTO renewal_state (id, snapshot) VALUES (1, ?)", -1, &stmt, nil) == SQLITE_OK,
+        let command = onlyIfMissing ?
+            "INSERT OR IGNORE INTO renewal_state (id, snapshot) VALUES (1, ?)" :
+            "INSERT OR REPLACE INTO renewal_state (id, snapshot) VALUES (1, ?)"
+        guard sqlite3_prepare_v2(database.handle, command, -1, &stmt, nil) == SQLITE_OK,
               let stmt else { throw RenewalStoreError.databaseFailure }
         defer { sqlite3_finalize(stmt) }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -70,5 +82,6 @@ public actor SQLiteRenewalStateStore: RenewalStateStore {
         guard bound == SQLITE_OK, sqlite3_step(stmt) == SQLITE_DONE else {
             throw RenewalStoreError.databaseFailure
         }
+        return sqlite3_changes(database.handle) == 1
     }
 }
