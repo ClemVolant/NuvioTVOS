@@ -33,7 +33,63 @@ private actor TestOperation: RenewalOperation {
     }
 }
 
+private struct TestVerifier: RenewalVerifier {
+    let result: VerifiedInstallation?
+    func verifyInstallation() async throws -> VerifiedInstallation {
+        guard let result else { throw TestError.expected }
+        return result
+    }
+}
+
 final class RenewalCoordinatorTests: XCTestCase {
+    func testRecoveryDoesNotClearUncertainStateOnVerificationFailure() async throws {
+        let now = Date(timeIntervalSince1970: 1_000)
+        var pending = RenewalState(expiry: now)
+        pending.recordAttempt(at: now)
+        let store = MemoryStore(pending)
+        let coordinator = RenewalCoordinator(store: store, operation: TestOperation(expiry: nil))
+        let result = await coordinator.recover(using: TestVerifier(result: nil))
+        let after = try await store.load()
+        XCTAssertEqual(result, .verificationFailed)
+        XCTAssertEqual(after, pending)
+    }
+
+    func testRecoveryRecordsVerifiedExpiryWithoutStartingAnotherOperation() async throws {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let expiry = now.addingTimeInterval(10_000)
+        var pending = RenewalState(expiry: now)
+        pending.recordAttempt(at: now)
+        let store = MemoryStore(pending)
+        let operation = TestOperation(expiry: nil)
+        let coordinator = RenewalCoordinator(store: store, operation: operation)
+        let result = await coordinator.recover(using: TestVerifier(result: .installed(expiry: expiry)))
+        let after = try await store.load()
+        let calls = await operation.calls
+        XCTAssertEqual(result, .recovered(.installed(expiry: expiry)))
+        XCTAssertEqual(after.expiry, expiry)
+        XCTAssertFalse(after.pendingVerification)
+        XCTAssertEqual(after.lastAttempt, now)
+        XCTAssertEqual(calls, 0)
+    }
+
+    func testRecoveryDoesNotTreatFailedSaveAsSuccess() async throws {
+        let now = Date(timeIntervalSince1970: 1_000)
+        var pending = RenewalState(expiry: now)
+        pending.recordAttempt(at: now)
+        let store = MemoryStore(pending, failSave: true)
+        let coordinator = RenewalCoordinator(store: store, operation: TestOperation(expiry: nil))
+        let result = await coordinator.recover(using: TestVerifier(result: .absent))
+        let after = try await store.load()
+        XCTAssertEqual(result, .stateUnavailable)
+        XCTAssertEqual(after, pending)
+    }
+
+    func testRecoveryWithoutPendingAttemptIsNoOp() async {
+        let store = MemoryStore(RenewalState(expiry: nil))
+        let coordinator = RenewalCoordinator(store: store, operation: TestOperation(expiry: nil))
+        let result = await coordinator.recover(using: TestVerifier(result: .absent))
+        XCTAssertEqual(result, .verificationNotRequired)
+    }
     func testSaveFailurePreventsOperation() async {
         let now = Date(timeIntervalSince1970: 1_000)
         let store = MemoryStore(RenewalState(expiry: now), failSave: true)

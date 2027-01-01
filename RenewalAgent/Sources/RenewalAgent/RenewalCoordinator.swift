@@ -12,6 +12,24 @@ public protocol RenewalOperation: Sendable {
     func renewAndVerify() async throws -> Date
 }
 
+/// A verifier must distinguish a confirmed absence from an unavailable device or error.
+public enum VerifiedInstallation: Equatable, Sendable {
+    case absent
+    case installed(expiry: Date)
+}
+
+public protocol RenewalVerifier: Sendable {
+    func verifyInstallation() async throws -> VerifiedInstallation
+}
+
+public enum RenewalRecoveryResult: Equatable, Sendable {
+    case alreadyRunning
+    case verificationNotRequired
+    case verificationFailed
+    case stateUnavailable
+    case recovered(VerifiedInstallation)
+}
+
 public enum RenewalRunResult: Equatable, Sendable {
     case alreadyRunning
     case deferred(RenewalDecision)
@@ -54,5 +72,26 @@ public actor RenewalCoordinator {
         guard state.recordSuccess(verifiedExpiry: expiry, at: clock()) else { return .invalidVerifiedExpiry }
         do { try await store.save(state) } catch { return .stateUnavailable }
         return .renewed(expiry: expiry)
+    }
+
+    /// Resolve uncertain state without rebuilding or installing anything. Errors leave the
+    /// pending marker in place, preventing a second attempt until verification succeeds.
+    public func recover(using verifier: any RenewalVerifier) async -> RenewalRecoveryResult {
+        guard !running else { return .alreadyRunning }
+        running = true
+        defer { running = false }
+        var state: RenewalState
+        do { state = try await store.load() } catch { return .stateUnavailable }
+        guard state.pendingVerification else { return .verificationNotRequired }
+        let verified: VerifiedInstallation
+        do { verified = try await verifier.verifyInstallation() } catch { return .verificationFailed }
+        switch verified {
+        case .absent:
+            guard state.recordVerifiedCurrentExpiry(nil) else { return .stateUnavailable }
+        case .installed(let expiry):
+            guard state.recordVerifiedCurrentExpiry(expiry) else { return .stateUnavailable }
+        }
+        do { try await store.save(state) } catch { return .stateUnavailable }
+        return .recovered(verified)
     }
 }
