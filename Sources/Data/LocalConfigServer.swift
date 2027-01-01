@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Observation
 import OSLog
+import Security
 
 /// A one-page HTTP server the television runs so a phone on the same network can type into it.
 ///
@@ -31,6 +32,7 @@ final class LocalConfigServer {
     @ObservationIgnored private var handler: ([String: String]) async -> Void = { _ in }
     /// The one raw upload a page may post — the subtitle font page's file — and its ceiling.
     @ObservationIgnored private var upload: Upload?
+    @ObservationIgnored private var authorization: LocalConfigAuthorization?
 
     struct Upload {
         var path: String
@@ -54,6 +56,11 @@ final class LocalConfigServer {
         upload: Upload? = nil
     ) {
         stop()
+        guard let authorization = LocalConfigAuthorization.make() else {
+            failure = "Unable to secure the local configuration session."
+            return
+        }
+        self.authorization = authorization
         self.page = page
         self.handler = onSubmit
         self.upload = upload
@@ -81,6 +88,7 @@ final class LocalConfigServer {
         listener = nil
         connections.values.forEach { $0.cancel() }
         connections.removeAll()
+        authorization = nil
         address = nil
         failure = nil
     }
@@ -93,7 +101,8 @@ final class LocalConfigServer {
                 failure = "This Apple TV has no address on the local network."
                 return
             }
-            address = "http://\(host):\(port)"
+            guard let authorization else { return }
+            address = "http://\(host):\(port)\(authorization.pairingPath)"
         case .failed(let error):
             failure = error.localizedDescription
             log.error("listener failed: \(error.localizedDescription, privacy: .public)")
@@ -139,6 +148,21 @@ final class LocalConfigServer {
     }
 
     private func respond(to request: HTTPRequest, on connection: NWConnection) async {
+        guard let authorization else {
+            return send(status: "403 Forbidden", headers: [:], body: "", on: connection)
+        }
+        switch authorization.access(method: request.method, path: request.path,
+                                    cookieHeader: request.headers["cookie"]) {
+        case .pair:
+            return send(status: "303 See Other", headers: [
+                "Location": "/",
+                "Set-Cookie": authorization.cookieHeader
+            ], body: "", on: connection)
+        case .reject:
+            return send(status: "403 Forbidden", headers: [:], body: "", on: connection)
+        case .authorized:
+            break
+        }
         if request.method == "POST", let upload, request.path == upload.path {
             // Upstream's `/api/font`: the file as the body, its name in `X-File-Name`.
             let name = request.headers["x-file-name"]
@@ -158,21 +182,24 @@ final class LocalConfigServer {
                 body: accepted ? #"{"status":"added"}"# : #"{"error":"invalid"}"#,
                 on: connection
             )
-        } else if request.method == "POST" {
+        } else if request.method == "POST", request.path == "/" {
             await handler(FormDecoder.decode(request.body))
             revision += 1
             // 303 rather than echoing the page: it turns the browser's reload into a GET, so a
             // viewer who refreshes does not re-post the form they already saved.
             send(status: "303 See Other", headers: ["Location": "/"], body: "", on: connection)
-        } else {
+        } else if request.method == "GET", request.path == "/" {
             send(status: "200 OK", headers: ["Content-Type": "text/html; charset=utf-8"],
                  body: page(), on: connection)
+        } else {
+            send(status: "404 Not Found", headers: [:], body: "", on: connection)
         }
     }
 
     private func send(status: String, headers: [String: String], body: String, on connection: NWConnection) {
         let payload = Data(body.utf8)
         var head = "HTTP/1.1 \(status)\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n"
+        head += "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n"
         for (key, value) in headers { head += "\(key): \(value)\r\n" }
         head += "\r\n"
 
@@ -184,6 +211,38 @@ final class LocalConfigServer {
     private func close(_ connection: NWConnection) {
         connection.cancel()
         connections.removeValue(forKey: ObjectIdentifier(connection))
+    }
+}
+
+/// A fresh capability per open settings screen. HTTP still exposes traffic to network observers.
+struct LocalConfigAuthorization {
+    enum Access: Equatable { case pair, authorized, reject }
+    private let token: String
+    init(token: String) { self.token = token }
+
+    static func make() -> LocalConfigAuthorization? {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let result = bytes.withUnsafeMutableBytes { raw in
+            SecRandomCopyBytes(kSecRandomDefault, raw.count, raw.baseAddress!)
+        }
+        guard result == errSecSuccess else { return nil }
+        return LocalConfigAuthorization(token: bytes.map { String(format: "%02x", $0) }.joined())
+    }
+
+    var pairingPath: String { "/connect/\(token)" }
+    var cookieHeader: String { "nuvio_config=\(token); Path=/; HttpOnly; SameSite=Strict" }
+
+    func access(method: String, path: String, cookieHeader: String?) -> Access {
+        if method == "GET", path == pairingPath { return .pair }
+        return accepts(cookieHeader: cookieHeader) ? .authorized : .reject
+    }
+
+    func accepts(cookieHeader: String?) -> Bool {
+        guard let cookieHeader else { return false }
+        return cookieHeader.split(separator: ";").contains { part in
+            let pair = part.trimmingCharacters(in: .whitespaces).split(separator: "=", maxSplits: 1)
+            return pair.count == 2 && pair[0] == "nuvio_config" && pair[1] == token
+        }
     }
 }
 
@@ -219,6 +278,7 @@ struct HTTPRequest {
             .first { $0.lowercased().hasPrefix("content-length:") }
             .flatMap { Int($0.split(separator: ":").dropFirst().joined().trimmingCharacters(in: .whitespaces)) }
             ?? 0
+        guard declared >= 0 else { return nil }
 
         let available = buffer[headerEnd.upperBound...]
         guard available.count >= declared else { return nil }
