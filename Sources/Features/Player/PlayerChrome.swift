@@ -398,8 +398,7 @@ struct PlayerChrome<Engine: PlayerEngineSurface, Surface: View>: View {
         }
     }
 
-    /// Puts the Episodes panel on screen for the UI tests, so the test that holds Select on an
-    /// episode row does not first have to walk a transport that auto-hides under it.
+    /// Stages a panel for UI tests without first walking a transport that can auto-hide.
     ///
     /// After a beat rather than in the same turn as `onAppear`: the transport aims focus at
     /// itself as it mounts, and a panel opening inside that turn loses the race and comes up with
@@ -407,10 +406,10 @@ struct PlayerChrome<Engine: PlayerEngineSurface, Surface: View>: View {
     /// than an inline closure because this view's body is already at the type-checker's limit.
     private func stagePanelForTestingIfNeeded() {
         #if DEBUG
-        guard PlayerHarness.opensEpisodesPanel else { return }
+        guard PlayerHarness.opensEpisodesPanel || PlayerHarness.opensStreamInfoPanel else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
-            picker = .episodes
+            picker = PlayerHarness.opensEpisodesPanel ? .episodes : .streamInfo
         }
         #endif
     }

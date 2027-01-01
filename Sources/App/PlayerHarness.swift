@@ -74,6 +74,12 @@ enum PlayerHarness {
     /// and up-next cards above: put the subject on screen and test the subject.
     static var opensEpisodesPanel: Bool { stagesEpisodes }
 
+    /// Stage the stream-info panel for the Menu regression test without navigating a timed row.
+    static var opensStreamInfoPanel: Bool {
+        ProcessInfo.processInfo.arguments.contains(launchArgument)
+            && ProcessInfo.processInfo.environment["NUVIO_HARNESS_STREAM_INFO"] == "1"
+    }
+
     /// Two seasons, so the season chips have something to switch between as well.
     static func episodesMeta() -> Meta? {
         guard stagesEpisodes else { return nil }
