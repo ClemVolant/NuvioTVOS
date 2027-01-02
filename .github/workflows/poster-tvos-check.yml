@@ -42,7 +42,7 @@ jobs:
               static func previews(pattern: String) -> [Preview] { [] }
           }
           enum L10n { static func text(_ key: String, fallback: String) -> String { fallback } }
-          enum NuvioTextStyles { static let display = 0, bodyCompact = 0, metadata = 0 }
+          enum NuvioTextStyles { static let display = 0, bodyCompact = 0, metadata = 0, cardTitle = 0 }
           extension View { func nuvioText(_ style: Int) -> some View { self } }
           enum NuvioTheme {
               enum spacing { static let xxxl: CGFloat = 1, lg: CGFloat = 1, sm: CGFloat = 1, xxs: CGFloat = 1, xs: CGFloat = 1 }
@@ -64,6 +64,17 @@ jobs:
               @Binding var isOn: Bool
               var body: some View { Toggle(title, isOn: $isOn) }
           }
+          struct PluginRepository: Identifiable {
+              var id: String; var name: String; var enabled: Bool; var scraperCount: Int
+          }
+          @Observable final class PluginStore {
+              var repositories: [PluginRepository] = []
+              var lastError: String? = nil
+              func addRepository(url: String) async -> Bool { true }
+              func remove(_ repository: PluginRepository) {}
+              func setEnabled(_ enabled: Bool, repository: PluginRepository) {}
+          }
           SWIFT
           sdk="$(xcrun --sdk appletvsimulator --show-sdk-path)"
           xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" "$RUNNER_TEMP/PosterStub.swift" Sources/Features/Settings/CustomPosterView.swift
+          xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" "$RUNNER_TEMP/PosterStub.swift" Sources/Data/RepositoryConfigChange.swift Sources/Features/Settings/RepositoryConfigView.swift
