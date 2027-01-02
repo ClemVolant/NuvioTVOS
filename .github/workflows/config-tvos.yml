@@ -1,0 +1,31 @@
+name: Local configuration tvOS tests
+on:
+  push:
+    branches: [test/config-tvos-dca7fca]
+permissions:
+  contents: read
+jobs:
+  security:
+    if: github.event.repository.private == false
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: dca7fca8ac3c0f4d7537aee8d03235a8b03184c0
+          persist-credentials: false
+      - name: Check Xcode version and tvOS simulator
+        run: |
+          xcodebuild -version | grep -q '^Xcode 27\.'
+          xcrun simctl list devices available | grep -F 'Apple TV 4K (3rd generation)'
+      - name: Prepare project and pinned dependencies
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          bash Scripts/fetch-mpv.sh
+          xcodegen generate
+      - name: Test configuration authorization without signing
+        run: |
+          xcodebuild -project NuvioTVOS.xcodeproj -scheme NuvioTVOS \
+            -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
+            -only-testing:NuvioTVOSTests/LocalConfigAuthorizationTests \
+            CODE_SIGNING_ALLOWED=NO test
