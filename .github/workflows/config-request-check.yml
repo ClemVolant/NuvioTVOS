@@ -1,0 +1,52 @@
+name: Local configuration request checks
+on:
+  push:
+    branches: [test/config-request-framing]
+permissions:
+  contents: read
+jobs:
+  security:
+    if: github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test local session access decisions
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/ConfigStub.swift" <<'SWIFT'
+          import Foundation
+          extension String {
+              var nilIfBlank: String? {
+                  let value = trimmingCharacters(in: .whitespacesAndNewlines)
+                  return value.isEmpty ? nil : value
+              }
+          }
+          SWIFT
+          cat > "$RUNNER_TEMP/ConfigProbe.swift" <<'SWIFT'
+          import Foundation
+          @main struct Probe {
+              static func main() {
+                  let session = LocalConfigAuthorization(token: "fixture")
+                  precondition(session.access(method: "GET", path: session.pairingPath, cookieHeader: nil) == .pair)
+                  precondition(session.access(method: "GET", path: "/", cookieHeader: nil) == .reject)
+                  precondition(session.access(method: "POST", path: "/", cookieHeader: nil) == .reject)
+                  precondition(session.access(method: "POST", path: "/api/font", cookieHeader: "nuvio_config=fixture") == .authorized)
+                  precondition(session.access(method: "POST", path: session.pairingPath, cookieHeader: nil) == .reject)
+                  precondition(!session.accepts(cookieHeader: "nuvio_config=fixture-extra"))
+                  precondition(session.accepts(cookieHeader: "other=x; nuvio_config=fixture"))
+                  precondition(HTTPRequest(Data("POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n".utf8)) == nil)
+                  for header in ["Content-Length: nope", "Content-Length: 1\\r\\nContent-Length: 2", "Transfer-Encoding: chunked", "Content-Length: 1\\r\\nTransfer-Encoding: chunked"] {
+                      precondition(HTTPRequest(Data(("POST / HTTP/1.1\\r\\n" + header + "\\r\\n\\r\\na").utf8)) == nil)
+                  }
+                  let valid = HTTPRequest(Data("POST / HTTP/1.1\\r\\nContent-Length: 1\\r\\n\\r\\na".utf8))
+                  precondition(valid?.body == Data("a".utf8))
+                  precondition(LocalConfigAuthorization.make() != nil)
+                  print("Session checks passed")
+              }
+          }
+          SWIFT
+          xcrun swiftc -parse-as-library Sources/Data/LocalConfigServer.swift "$RUNNER_TEMP/ConfigStub.swift" "$RUNNER_TEMP/ConfigProbe.swift" -o "$RUNNER_TEMP/config-probe"
+          "$RUNNER_TEMP/config-probe"
