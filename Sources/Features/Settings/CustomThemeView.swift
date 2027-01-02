@@ -1,20 +1,12 @@
 import SwiftUI
 
-/// Sets the custom theme's accent from a phone, and shows what it produces on the television.
-///
-/// Fifth page on `LocalConfigServer`, and the reason it is a page rather than a picker is the one
-/// upstream's colour picker runs into: choosing a hue with a D-pad is slow and imprecise, which is
-/// why most people never touch such a control. A hex field on a phone — with the browser's own
-/// colour picker beside it — is the same choice made in two seconds.
-///
-/// The preview is the point of doing it here rather than only there. A palette derived from one
-/// colour has to be *looked at* on the screen it will be used on: an accent that reads well on a
-/// phone can be unreadable as focus on a television across a room.
+/// Edits the custom accent on the television and previews the resulting palette.
 struct CustomThemeView: View {
     @Environment(\.nuvioColors) private var colors
     @Environment(AppSettings.self) private var settings
 
-    @State private var server = LocalConfigServer()
+    @State private var draftAccent = ""
+    @State private var invalidAccent = false
 
     private var accentHex: String { settings.app.customThemeAccentHex }
     private var palette: ThemeColorPalette {
@@ -36,46 +28,35 @@ struct CustomThemeView: View {
             }
             .scrollClipDisabled()
         }
-        .task { start() }
-        .onDisappear { server.stop() }
+        .onAppear { draftAccent = accentHex }
     }
 
     private var editorCard: some View {
-        SettingsCard(title: L10n.text("settings.appearance.set_on_phone", fallback: "Set from a phone")) {
+        SettingsCard(title: L10n.text("settings.appearance.edit_on_tv", fallback: "Set accent colour")) {
             VStack(alignment: .leading, spacing: NuvioTheme.spacing.lg) {
-                Text(L10n.text(
-                    "settings.appearance.custom_instructions",
-                    fallback: """
-                    This Apple TV is serving a page on your network. Scan the code with a phone on \
-                    the same Wi-Fi and pick a colour there. The rest of the palette follows from \
-                    it, the way each built-in theme's does.
-                    """
-                ))
-                .nuvioText(NuvioTextStyles.bodyCompact)
-                .foregroundStyle(colors.textSecondary)
-                .frame(maxWidth: dp(620), alignment: .leading)
-
-                if let failure = server.failure {
-                    Text(failure)
+                TextField("Hex colour, e.g. FF4400", text: $draftAccent)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if invalidAccent {
+                    Text("Enter a valid six-digit hex colour.")
                         .nuvioText(NuvioTextStyles.bodyCompact)
                         .foregroundStyle(colors.error)
-                } else if let address = server.address {
-                    HStack(alignment: .top, spacing: NuvioTheme.spacing.xl) {
-                        qrCode(address)
-                        VStack(alignment: .leading, spacing: NuvioTheme.spacing.xs) {
-                            Text(L10n.text("settings.poster.or_type", fallback: "Or type this in a browser"))
-                                .nuvioText(NuvioTextStyles.metadata)
-                                .foregroundStyle(colors.textTertiary)
-                            Text(address)
-                                .nuvioText(NuvioTextStyles.cardTitle)
-                                .foregroundStyle(colors.textPrimary)
-                                .monospacedDigit()
+                }
+                HStack {
+                    Button("Save") {
+                        guard let components = CustomThemePalette.components(fromHex: draftAccent) else {
+                            invalidAccent = true
+                            return
                         }
+                        settings.app.customThemeAccentHex = CustomThemePalette.hex(components)
+                        draftAccent = settings.app.customThemeAccentHex
+                        invalidAccent = false
                     }
-                } else {
-                    Text(L10n.text("settings.poster.starting", fallback: "Starting…"))
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.textTertiary)
+                    Button("Reset") {
+                        settings.app.customThemeAccentHex = CustomThemePalette.defaultHex
+                        draftAccent = settings.app.customThemeAccentHex
+                        invalidAccent = false
+                    }
                 }
             }
             .padding(NuvioTheme.spacing.lg)
@@ -130,7 +111,6 @@ struct CustomThemeView: View {
                 }
             }
             .padding(NuvioTheme.spacing.lg)
-            .id(server.revision)
         }
     }
 
@@ -145,37 +125,4 @@ struct CustomThemeView: View {
         }
     }
 
-    private func qrCode(_ address: String) -> some View {
-        Group {
-            if let image = QRCodeRenderer.image(for: address) {
-                Image(uiImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: dp(200), height: dp(200))
-                    .padding(NuvioTheme.spacing.md)
-                    .background {
-                        RoundedRectangle(cornerRadius: NuvioTheme.radii.md, style: .continuous)
-                            .fill(.white)
-                    }
-            }
-        }
-    }
-
-    private func start() {
-        server.start(
-            page: { CustomThemePage.html(accentHex: settings.app.customThemeAccentHex) },
-            onSubmit: { fields in
-                if fields["action"] == "reset" {
-                    settings.app.customThemeAccentHex = CustomThemePalette.defaultHex
-                    return
-                }
-                // A half-typed value leaves the previous theme standing rather than resolving to
-                // black — the parser refuses it, and refusing is the whole point.
-                guard let components = CustomThemePalette.components(
-                    fromHex: fields["accent"] ?? ""
-                ) else { return }
-                settings.app.customThemeAccentHex = CustomThemePalette.hex(components)
-            }
-        )
-    }
 }
