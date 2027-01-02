@@ -42,6 +42,11 @@ jobs:
               @MainActor static func main() async throws {
                   let server = LocalConfigServer()
                   var submissions = 0
+                  // Force rapid listener replacement before queued callbacks run.
+                  for _ in 0..<10 {
+                      server.start(page: { "stale session" })
+                      server.stop()
+                  }
                   server.start(page: { "test page" }, onSubmit: { _ in submissions += 1 })
                   defer { server.stop() }
                   for _ in 0..<100 where server.address == nil && server.failure == nil {
