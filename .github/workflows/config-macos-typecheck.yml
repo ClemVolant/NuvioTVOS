@@ -1,0 +1,28 @@
+name: Local configuration macOS typecheck
+on:
+  push:
+    branches: [test/config-macos-dca7fca]
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    if: github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Typecheck local server on macOS
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/ConfigStub.swift" <<'SWIFT'
+          import Foundation
+          extension String {
+              var nilIfBlank: String? {
+                  let value = trimmingCharacters(in: .whitespacesAndNewlines)
+                  return value.isEmpty ? nil : value
+              }
+          }
+          SWIFT
+          xcrun swiftc -typecheck -parse-as-library Sources/Data/LocalConfigServer.swift "$RUNNER_TEMP/ConfigStub.swift"
