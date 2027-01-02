@@ -38,10 +38,10 @@ jobs:
                   precondition(!session.accepts(cookieHeader: "nuvio_config=fixture-extra"))
                   precondition(session.accepts(cookieHeader: "other=x; nuvio_config=fixture"))
                   precondition(HTTPRequest(Data("POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n".utf8)) == nil)
-                  for header in ["Content-Length: nope", "Content-Length: 1\\r\\nContent-Length: 2", "Transfer-Encoding: chunked", "Content-Length: 1\\r\\nTransfer-Encoding: chunked"] {
-                      precondition(HTTPRequest(Data(("POST / HTTP/1.1\\r\\n" + header + "\\r\\n\\r\\na").utf8)) == nil)
+                  for header in ["Content-Length: nope", "Content-Length: 1\r\nContent-Length: 2", "Transfer-Encoding: chunked", "Content-Length: 1\r\nTransfer-Encoding: chunked"] {
+                      precondition(HTTPRequest(Data(("POST / HTTP/1.1\r\n" + header + "\r\n\r\na").utf8)) == nil)
                   }
-                  let valid = HTTPRequest(Data("POST / HTTP/1.1\\r\\nContent-Length: 1\\r\\n\\r\\na".utf8))
+                  let valid = HTTPRequest(Data("POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\na".utf8))
                   precondition(valid?.body == Data("a".utf8))
                   precondition(LocalConfigAuthorization.make() != nil)
                   print("Session checks passed")
