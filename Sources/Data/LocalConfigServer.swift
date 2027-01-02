@@ -27,6 +27,7 @@ final class LocalConfigServer {
     private(set) var revision = 0
 
     @ObservationIgnored private var listener: NWListener?
+    @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var connections: [ObjectIdentifier: NWConnection] = [:]
     @ObservationIgnored private var page: () -> String = { "" }
     @ObservationIgnored private var handler: ([String: String]) async -> Void = { _ in }
@@ -64,16 +65,26 @@ final class LocalConfigServer {
         self.page = page
         self.handler = onSubmit
         self.upload = upload
+        let currentGeneration = generation
 
         do {
             // Port 0 lets the system pick a free one, so a stale listener from a previous screen
             // can never make this fail with "address in use".
             let listener = try NWListener(using: .tcp, on: .any)
             listener.newConnectionHandler = { [weak self] connection in
-                Task { @MainActor in self?.accept(connection) }
+                Task { @MainActor in
+                    guard let self, self.generation == currentGeneration else {
+                        connection.cancel()
+                        return
+                    }
+                    self.accept(connection, generation: currentGeneration)
+                }
             }
             listener.stateUpdateHandler = { [weak self] state in
-                Task { @MainActor in self?.apply(state) }
+                Task { @MainActor in
+                    guard let self, self.generation == currentGeneration else { return }
+                    self.apply(state)
+                }
             }
             listener.start(queue: .main)
             self.listener = listener
@@ -84,6 +95,8 @@ final class LocalConfigServer {
     }
 
     func stop() {
+        // Late callbacks from a previous listener must never act on the next session.
+        generation = UUID()
         listener?.cancel()
         listener = nil
         connections.values.forEach { $0.cancel() }
@@ -113,20 +126,21 @@ final class LocalConfigServer {
         }
     }
 
-    private func accept(_ connection: NWConnection) {
+    private func accept(_ connection: NWConnection, generation: UUID) {
         let key = ObjectIdentifier(connection)
         connections[key] = connection
         connection.start(queue: .main)
-        receive(connection, buffer: Data())
+        receive(connection, buffer: Data(), generation: generation)
     }
 
     /// A request arrives in as many pieces as the network feels like. Headers tell us how much
     /// body to expect, so the read continues until the whole of it is in hand — a form posted
     /// from a phone is small, but it is not guaranteed to be one packet.
-    private func receive(_ connection: NWConnection, buffer: Data) {
+    private func receive(_ connection: NWConnection, buffer: Data, generation: UUID) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             Task { @MainActor in
                 guard let self else { return }
+                guard self.generation == generation else { return self.close(connection) }
                 guard error == nil else { return self.close(connection) }
 
                 var buffer = buffer
@@ -139,7 +153,7 @@ final class LocalConfigServer {
                 }
 
                 guard let request = HTTPRequest(buffer) else {
-                    if isComplete { self.close(connection) } else { self.receive(connection, buffer: buffer) }
+                    if isComplete { self.close(connection) } else { self.receive(connection, buffer: buffer, generation: generation) }
                     return
                 }
                 await self.respond(to: request, on: connection)
