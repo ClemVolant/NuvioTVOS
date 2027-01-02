@@ -271,14 +271,19 @@ struct HTTPRequest {
         for line in lines {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            // Ambiguous framing can make clients and the server disagree about the request.
+            guard name != "transfer-encoding", !(name == "content-length" && headers[name] != nil) else { return nil }
             headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
 
-        let declared = lines
-            .first { $0.lowercased().hasPrefix("content-length:") }
-            .flatMap { Int($0.split(separator: ":").dropFirst().joined().trimmingCharacters(in: .whitespaces)) }
-            ?? 0
-        guard declared >= 0 else { return nil }
+        let declared: Int
+        if let value = headers["content-length"] {
+            guard !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let count = Int(value), count >= 0 else { return nil }
+            declared = count
+        } else {
+            declared = 0
+        }
 
         let available = buffer[headerEnd.upperBound...]
         guard available.count >= declared else { return nil }
