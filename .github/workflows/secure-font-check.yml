@@ -1,0 +1,40 @@
+name: Secure font download checks
+on:
+  push:
+    branches: [dev/native-poster-settings]
+    paths: ['.github/workflows/secure-font-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check link policy and tvOS compatibility
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/FontProbe.swift" <<'SWIFT'
+          import Foundation
+          @main struct Probe {
+              static func main() {
+                  precondition(SecureFontDownloader.validatedURL("https://example.com/font.ttf") != nil)
+                  precondition(SecureFontDownloader.validatedURL("https://example.com/font.OTF?key=value") != nil)
+                  for url in ["http://example.com/font.ttf", "https://example.com/font.zip", "https://user:password@example.com/font.ttf", "https://example.com/font.ttf#fragment", "https:///font.ttf", ""] {
+                      precondition(SecureFontDownloader.validatedURL(url) == nil)
+                  }
+                  print("HTTPS font URL policy checks passed")
+              }
+          }
+          SWIFT
+          xcrun swiftc -parse-as-library Sources/Data/SecureFontDownloader.swift "$RUNNER_TEMP/FontProbe.swift" -o "$RUNNER_TEMP/font-probe"
+          "$RUNNER_TEMP/font-probe"
+          sdk="$(xcrun --sdk appletvsimulator --show-sdk-path)"
+          xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" Sources/Data/SecureFontDownloader.swift
+          if git grep -n 'LocalConfigServer(' -- Sources/Features; then
+            echo 'Unexpected local HTTP server in settings' >&2
+            exit 1
+          fi
