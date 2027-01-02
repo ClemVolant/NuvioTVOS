@@ -1,15 +1,11 @@
 import SwiftUI
 
-/// Hands plugin repository management to a phone, and keeps the decision on the television.
-///
-/// The phone can only *ask*. Every request lands here as a pending change and waits for whoever
-/// is holding the remote — a page served to the whole local network must not be able to install
-/// code that then runs against every stream request.
+/// Manages plugin repositories directly on the television.
 struct RepositoryConfigView: View {
     @Environment(\.nuvioColors) private var colors
     @Environment(PluginStore.self) private var plugins
 
-    @State private var server = LocalConfigServer()
+    @State private var repositoryURL = ""
     @State private var pending: RepositoryConfigChange?
     @State private var notice: String?
 
@@ -28,8 +24,6 @@ struct RepositoryConfigView: View {
             }
             .scrollClipDisabled()
         }
-        .task { start() }
-        .onDisappear { server.stop() }
         .alert(pending?.prompt ?? "", isPresented: .init(
             get: { pending != nil },
             set: { if !$0 { pending = nil } }
@@ -38,43 +32,21 @@ struct RepositoryConfigView: View {
             Button(L10n.text("settings.repos.not_now", fallback: "Not now"), role: .cancel) { Task { await settle(approved: false) } }
             Button(L10n.text("settings.repos.allow", fallback: "Allow")) { Task { await settle(approved: true) } }
         } message: {
-            if let caution = pending?.caution {
-                Text(caution)
+            if case .add = pending?.kind {
+                Text("Plugin repositories run their own code. Only add repositories you trust.")
             }
         }
     }
 
     private var editorCard: some View {
-        SettingsCard(title: L10n.text("settings.repos.manage_on_phone", fallback: "Manage on a phone")) {
+        SettingsCard(title: L10n.text("settings.repos.add_on_tv", fallback: "Add a repository")) {
             VStack(alignment: .leading, spacing: NuvioTheme.spacing.lg) {
-                Text(instructions)
-                    .nuvioText(NuvioTextStyles.bodyCompact)
-                    .foregroundStyle(colors.textSecondary)
-                    .frame(maxWidth: dp(620), alignment: .leading)
-
-                if let failure = server.failure {
-                    Text(failure)
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.error)
-                } else if let address = server.address {
-                    HStack(alignment: .top, spacing: NuvioTheme.spacing.xl) {
-                        qrCode(address)
-                        VStack(alignment: .leading, spacing: NuvioTheme.spacing.xs) {
-                            Text(L10n.text("settings.repos.or_type", fallback: "Or type this in a browser"))
-                                .nuvioText(NuvioTextStyles.metadata)
-                                .foregroundStyle(colors.textTertiary)
-                            Text(address)
-                                .nuvioText(NuvioTextStyles.cardTitle)
-                                .foregroundStyle(colors.textPrimary)
-                                .monospacedDigit()
-                        }
-                    }
-                } else {
-                    Text(L10n.text("settings.repos.starting", fallback: "Starting…"))
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.textTertiary)
+                TextField("https://…", text: $repositoryURL)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Button(L10n.text("settings.repos.add", fallback: "Add")) {
+                    handle(["action": "add", "url": repositoryURL])
                 }
-
                 if let notice {
                     Text(notice)
                         .nuvioText(NuvioTextStyles.bodyCompact)
@@ -101,6 +73,14 @@ struct RepositoryConfigView: View {
                             Text(detail(for: repository))
                                 .nuvioText(NuvioTextStyles.metadata)
                                 .foregroundStyle(repository.enabled ? colors.textSecondary : colors.textTertiary)
+                            HStack {
+                                Button(repository.enabled ? "Turn off" : "Turn on") {
+                                    handle(["action": "toggle", "id": repository.id])
+                                }
+                                Button("Remove") {
+                                    handle(["action": "remove", "id": repository.id])
+                                }
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -113,47 +93,6 @@ struct RepositoryConfigView: View {
     private func detail(for repository: PluginRepository) -> String {
         let count = repository.scraperCount == 1 ? "1 scraper" : "\(repository.scraperCount) scrapers"
         return repository.enabled ? count : "\(count) · off"
-    }
-
-    private var instructions: String {
-        """
-        This Apple TV is serving a page on your network. Scan the code with a phone on the same \
-        Wi-Fi to add or remove a repository. Nothing changes until you agree here.
-        """
-    }
-
-    private func qrCode(_ address: String) -> some View {
-        Group {
-            if let image = QRCodeRenderer.image(for: address) {
-                Image(uiImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: dp(200), height: dp(200))
-                    .padding(NuvioTheme.spacing.md)
-                    .background {
-                        RoundedRectangle(cornerRadius: NuvioTheme.radii.md, style: .continuous)
-                            .fill(.white)
-                    }
-            }
-        }
-    }
-
-    private func start() {
-        server.start(
-            page: {
-                RepositoryConfigPage.html(
-                    rows: plugins.repositories.map {
-                        .init(
-                            id: $0.id, name: $0.name, manifestUrl: $0.manifestUrl,
-                            detail: detail(for: $0), isEnabled: $0.enabled
-                        )
-                    },
-                    notice: notice,
-                    isWaiting: pending != nil
-                )
-            },
-            onSubmit: { fields in handle(fields) }
-        )
     }
 
     private func handle(_ fields: [String: String]) {
