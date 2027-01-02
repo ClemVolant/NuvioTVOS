@@ -22,7 +22,12 @@ public final class RenewalProcessLease: @unchecked Sendable {
         let fd = open(lockFile.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
         guard fd >= 0 else { throw RenewalLeaseError.unavailable }
         var metadata = stat()
-        guard fstat(fd, &metadata) == 0, (metadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
+        // Refuse an existing file another user can replace, open, or share through a hard link.
+        // This supplements, but does not replace, the owner-protected directory requirement.
+        guard fstat(fd, &metadata) == 0,
+              (metadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+              metadata.st_uid == geteuid(), metadata.st_nlink == 1,
+              (metadata.st_mode & mode_t(0o077)) == 0 else {
             close(fd)
             throw RenewalLeaseError.unavailable
         }
