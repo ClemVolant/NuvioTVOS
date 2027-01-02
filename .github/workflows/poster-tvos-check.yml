@@ -1,0 +1,69 @@
+name: Native poster settings tvOS check
+on:
+  push:
+    branches: [dev/native-poster-settings]
+    paths: ['.github/workflows/poster-tvos-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Typecheck poster view with the tvOS SDK
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/PosterStub.swift" <<'SWIFT'
+          import SwiftUI
+          import Observation
+          struct StubColors {
+              var textPrimary = Color.white, textSecondary = Color.white
+              var textTertiary = Color.white, warning = Color.yellow
+          }
+          private struct StubColorKey: EnvironmentKey { static let defaultValue = StubColors() }
+          extension EnvironmentValues {
+              var nuvioColors: StubColors { get { self[StubColorKey.self] } set { self[StubColorKey.self] = newValue } }
+          }
+          @Observable final class AppSettings {
+              var layout = Layout()
+              struct Layout { var customPosterUrlPattern = ""; var customPosterEnabledScreens: [String] = [] }
+          }
+          enum CustomPosterScreen: String, CaseIterable {
+              case sample
+              var displayName: String { rawValue }
+              static func from(keys: [String]) -> Set<Self> { [] }
+          }
+          enum CustomPosterPage {
+              struct Preview { let label: String; let resolved: String? }
+              static func previews(pattern: String) -> [Preview] { [] }
+          }
+          enum L10n { static func text(_ key: String, fallback: String) -> String { fallback } }
+          enum NuvioTextStyles { static let display = 0, bodyCompact = 0, metadata = 0 }
+          extension View { func nuvioText(_ style: Int) -> some View { self } }
+          enum NuvioTheme {
+              enum spacing { static let xxxl: CGFloat = 1, lg: CGFloat = 1, sm: CGFloat = 1, xxs: CGFloat = 1, xs: CGFloat = 1 }
+              enum components { enum settings { static let rowGap: CGFloat = 1 } }
+          }
+          func dp(_ value: CGFloat) -> CGFloat { value }
+          struct NuvioScreenBackground<Content: View>: View {
+              let content: Content
+              init(@ViewBuilder content: () -> Content) { self.content = content() }
+              var body: some View { content }
+          }
+          struct SettingsCard<Content: View>: View {
+              let content: Content
+              init(title: String, footnote: String? = nil, @ViewBuilder content: () -> Content) { self.content = content() }
+              var body: some View { content }
+          }
+          struct SettingsToggle: View {
+              let title: String
+              @Binding var isOn: Bool
+              var body: some View { Toggle(title, isOn: $isOn) }
+          }
+          SWIFT
+          sdk="$(xcrun --sdk appletvsimulator --show-sdk-path)"
+          xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" "$RUNNER_TEMP/PosterStub.swift" Sources/Features/Settings/CustomPosterView.swift
