@@ -1,15 +1,11 @@
 import SwiftUI
 
-/// Hands the custom poster URL to a phone, and keeps the per-screen switches on the television.
-///
-/// The split is deliberate. The pattern is unreadable and untypeable on a remote, so it goes to
-/// the phone; the switches are six toggles that are faster to reach here than to walk to a browser
-/// for — and they are the control a viewer actually changes twice, once the pattern is written.
+/// Edits poster settings on the television without serving the URL to the local network.
 struct CustomPosterView: View {
     @Environment(\.nuvioColors) private var colors
     @Environment(AppSettings.self) private var settings
 
-    @State private var server = LocalConfigServer()
+    @State private var draftPattern = ""
 
     private var pattern: String { settings.layout.customPosterUrlPattern }
 
@@ -33,45 +29,27 @@ struct CustomPosterView: View {
             }
             .scrollClipDisabled()
         }
-        .task { start() }
-        .onDisappear { server.stop() }
+        .onAppear { draftPattern = pattern }
     }
 
     private var editorCard: some View {
-        SettingsCard(title: L10n.text("settings.poster.edit_on_phone", fallback: "Edit on a phone")) {
+        SettingsCard(title: L10n.text("settings.poster.edit_on_tv", fallback: "Edit poster URL")) {
             VStack(alignment: .leading, spacing: NuvioTheme.spacing.lg) {
-                Text(L10n.text(
-                    "settings.poster.instructions",
-                    fallback: """
-                    This Apple TV is serving a page on your network. Scan the code with a phone on \
-                    the same Wi-Fi, paste the URL there, and save. The page closes with this screen.
-                    """
-                ))
-                .nuvioText(NuvioTextStyles.bodyCompact)
-                .foregroundStyle(colors.textSecondary)
-                .frame(maxWidth: dp(620), alignment: .leading)
-
-                if let failure = server.failure {
-                    Text(failure)
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.error)
-                } else if let address = server.address {
-                    HStack(alignment: .top, spacing: NuvioTheme.spacing.xl) {
-                        qrCode(address)
-                        VStack(alignment: .leading, spacing: NuvioTheme.spacing.xs) {
-                            Text(L10n.text("settings.poster.or_type", fallback: "Or type this in a browser"))
-                                .nuvioText(NuvioTextStyles.metadata)
-                                .foregroundStyle(colors.textTertiary)
-                            Text(address)
-                                .nuvioText(NuvioTextStyles.cardTitle)
-                                .foregroundStyle(colors.textPrimary)
-                                .monospacedDigit()
-                        }
+                Text(L10n.text("settings.poster.edit_on_tv_help", fallback: "Enter the URL with the Apple TV keyboard, or use the keyboard on your paired phone."))
+                    .nuvioText(NuvioTextStyles.bodyCompact)
+                    .foregroundStyle(colors.textSecondary)
+                TextField("https://…", text: $draftPattern)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                HStack {
+                    Button(L10n.text("common.save", fallback: "Save")) {
+                        settings.layout.customPosterUrlPattern = draftPattern.trimmingCharacters(in: .whitespacesAndNewlines)
+                        draftPattern = settings.layout.customPosterUrlPattern
                     }
-                } else {
-                    Text(L10n.text("settings.poster.starting", fallback: "Starting…"))
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.textTertiary)
+                    Button(L10n.text("common.reset", fallback: "Reset")) {
+                        draftPattern = ""
+                        settings.layout.customPosterUrlPattern = ""
+                    }
                 }
             }
             .padding(NuvioTheme.spacing.lg)
@@ -117,8 +95,6 @@ struct CustomPosterView: View {
             }
             .frame(maxWidth: dp(760), alignment: .leading)
             .padding(NuvioTheme.spacing.lg)
-            // A save arriving from the phone is the whole point of the screen being open.
-            .id(server.revision)
         }
     }
 
@@ -156,48 +132,4 @@ struct CustomPosterView: View {
             : CustomPosterScreen.allCases.filter(screens.contains).map(\.rawValue)
     }
 
-    private func qrCode(_ address: String) -> some View {
-        Group {
-            if let image = QRCodeRenderer.image(for: address) {
-                Image(uiImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: dp(200), height: dp(200))
-                    .padding(NuvioTheme.spacing.md)
-                    .background {
-                        RoundedRectangle(cornerRadius: NuvioTheme.radii.md, style: .continuous)
-                            .fill(.white)
-                    }
-            }
-        }
-    }
-
-    private func start() {
-        server.start(
-            // Rebuilt per request, so a phone that reloads sees what is stored rather than what
-            // was on screen when this view opened.
-            page: {
-                CustomPosterPage.html(
-                    pattern: settings.layout.customPosterUrlPattern,
-                    screens: CustomPosterScreen.allCases.map {
-                        ($0.rawValue, $0.displayName, enabledScreens.contains($0))
-                    }
-                )
-            },
-            onSubmit: { fields in
-                if fields["action"] == "reset" {
-                    settings.layout.customPosterUrlPattern = ""
-                    return
-                }
-                settings.layout.customPosterUrlPattern = (fields["pattern"] ?? "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                // An unchecked box is absent from a form post rather than present and false, so
-                // the whole set is rewritten from what did arrive.
-                let chosen = CustomPosterScreen.allCases
-                    .filter { fields["screen_\($0.rawValue)"] != nil }
-                settings.layout.customPosterEnabledScreens = chosen.isEmpty
-                    ? ["none"] : chosen.map(\.rawValue)
-            }
-        )
-    }
 }
