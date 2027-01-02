@@ -1,0 +1,29 @@
+name: Local configuration tvOS SDK typecheck
+on:
+  push:
+    branches: [test/config-sdk-dca7fca]
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    if: github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Typecheck against the tvOS simulator SDK
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/ConfigStub.swift" <<'SWIFT'
+          import Foundation
+          extension String {
+              var nilIfBlank: String? {
+                  let value = trimmingCharacters(in: .whitespacesAndNewlines)
+                  return value.isEmpty ? nil : value
+              }
+          }
+          SWIFT
+          sdk="$(xcrun --sdk appletvsimulator --show-sdk-path)"
+          xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" Sources/Data/LocalConfigServer.swift "$RUNNER_TEMP/ConfigStub.swift"
