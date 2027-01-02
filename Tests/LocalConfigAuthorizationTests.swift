@@ -24,4 +24,19 @@ final class LocalConfigAuthorizationTests: XCTestCase {
         let request = Data("POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n".utf8)
         XCTAssertNil(HTTPRequest(request))
     }
+
+    func testAmbiguousRequestFramingIsRejected() {
+        let cases = [
+            "Content-Length: nope",
+            "Content-Length: 1\r\nContent-Length: 2",
+            "Transfer-Encoding: chunked",
+            "Content-Length: 1\r\nTransfer-Encoding: chunked"
+        ]
+        for header in cases {
+            let request = Data("POST / HTTP/1.1\r\n\(header)\r\n\r\na".utf8)
+            XCTAssertNil(HTTPRequest(request), "Must reject \(header)")
+        }
+        let valid = Data("POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\na".utf8)
+        XCTAssertEqual(HTTPRequest(valid)?.body, Data("a".utf8))
+    }
 }
