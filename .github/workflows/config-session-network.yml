@@ -1,0 +1,96 @@
+name: Configuration session network test
+on:
+  push:
+    branches: [test/config-session-network]
+    paths: ['.github/workflows/config-session-network.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise the actual local configuration listener
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/ConfigStub.swift" <<'SWIFT'
+          import Foundation
+          extension String {
+              var nilIfBlank: String? {
+                  let value = trimmingCharacters(in: .whitespacesAndNewlines)
+                  return value.isEmpty ? nil : value
+              }
+          }
+          SWIFT
+          cat > "$RUNNER_TEMP/NetworkProbe.swift" <<'SWIFT'
+          import Foundation
+
+          final class NoRedirect: NSObject, URLSessionTaskDelegate {
+              func urlSession(_ session: URLSession, task: URLSessionTask,
+                              willPerformHTTPRedirection response: HTTPURLResponse,
+                              newRequest request: URLRequest,
+                              completionHandler: @escaping (URLRequest?) -> Void) {
+                  completionHandler(nil)
+              }
+          }
+
+          @main struct Probe {
+              @MainActor static func main() async throws {
+                  let server = LocalConfigServer()
+                  var submissions = 0
+                  server.start(page: { "test page" }, onSubmit: { _ in submissions += 1 })
+                  defer { server.stop() }
+                  for _ in 0..<100 where server.address == nil && server.failure == nil {
+                      try await Task.sleep(for: .milliseconds(100))
+                  }
+                  guard let address = server.address, let pairing = URL(string: address),
+                        let port = pairing.port else { fatalError("Listener unavailable") }
+                  let root = URL(string: "http://127.0.0.1:\(port)/")!
+                  let localPairing = URL(string: "http://127.0.0.1:\(port)\(pairing.path)")!
+                  let config = URLSessionConfiguration.ephemeral
+                  config.httpShouldSetCookies = false
+                  config.timeoutIntervalForRequest = 5
+                  let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+                  defer { session.invalidateAndCancel() }
+
+                  func send(_ url: URL, method: String = "GET", cookie: String? = nil) async throws -> (Data, HTTPURLResponse) {
+                      var request = URLRequest(url: url)
+                      request.httpMethod = method
+                      if method == "POST" { request.httpBody = Data("field=value".utf8) }
+                      if let cookie { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+                      let (data, response) = try await session.data(for: request)
+                      guard let http = response as? HTTPURLResponse else { fatalError("Invalid response") }
+                      return (data, http)
+                  }
+
+                  let (_, denied) = try await send(root)
+                  precondition(denied.statusCode == 403)
+                  let (_, deniedPost) = try await send(root, method: "POST")
+                  precondition(deniedPost.statusCode == 403 && submissions == 0)
+                  let (_, paired) = try await send(localPairing)
+                  guard paired.statusCode == 303,
+                        let header = paired.value(forHTTPHeaderField: "Set-Cookie"),
+                        let cookie = header.split(separator: ";").first else { fatalError("Pairing failed") }
+                  let (body, allowed) = try await send(root, cookie: String(cookie))
+                  precondition(allowed.statusCode == 200 && String(data: body, encoding: .utf8) == "test page")
+                  let (_, posted) = try await send(root, method: "POST", cookie: String(cookie))
+                  precondition(posted.statusCode == 303 && submissions == 1)
+                  server.stop()
+                  server.start(page: { "new session" })
+                  for _ in 0..<100 where server.address == nil && server.failure == nil {
+                      try await Task.sleep(for: .milliseconds(100))
+                  }
+                  guard let newAddress = server.address, let newPort = URL(string: newAddress)?.port,
+                        let newRoot = URL(string: "http://127.0.0.1:\(newPort)/") else { fatalError("Restart failed") }
+                  let (_, stale) = try await send(newRoot, cookie: String(cookie))
+                  precondition(stale.statusCode == 403)
+                  print("Configuration session network checks passed")
+              }
+          }
+          SWIFT
+          xcrun swiftc -parse-as-library Sources/Data/LocalConfigServer.swift "$RUNNER_TEMP/ConfigStub.swift" "$RUNNER_TEMP/NetworkProbe.swift" -o "$RUNNER_TEMP/network-probe"
+          "$RUNNER_TEMP/network-probe"
