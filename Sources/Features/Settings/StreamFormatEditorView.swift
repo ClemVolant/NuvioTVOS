@@ -1,16 +1,12 @@
 import SwiftUI
 
-/// Hands the stream-format editor to a phone.
-///
-/// The alternative is typing `{stream.size::>0["{stream.size::bytes} "||""]}` on a remote
-/// control, which is not an alternative. The television serves the form and shows a QR code
-/// pointing at itself; whatever the phone saves lands here and the preview updates, so the
-/// viewer can see the effect on the screen the rows will actually appear on.
+/// Edits stream templates on the television without serving them over HTTP.
 struct StreamFormatEditorView: View {
     @Environment(\.nuvioColors) private var colors
     @Environment(AppSettings.self) private var settings
 
-    @State private var server = LocalConfigServer()
+    @State private var draftName = ""
+    @State private var draftDescription = ""
 
     private var templates: DebridStreamTemplates { settings.debrid.streamTemplates }
 
@@ -39,44 +35,34 @@ struct StreamFormatEditorView: View {
             }
             .scrollClipDisabled()
         }
-        .task { start() }
-        .onDisappear { server.stop() }
+        .onAppear {
+            draftName = templates.name
+            draftDescription = templates.description
+        }
     }
 
     private var editorCard: some View {
-        SettingsCard(title: L10n.text("settings.format_editor.edit_on_phone", fallback: "Edit on a phone")) {
-                VStack(alignment: .leading, spacing: NuvioTheme.spacing.lg) {
-                    Text(instructions)
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.textSecondary)
-                        .frame(maxWidth: dp(620), alignment: .leading)
-
-                    if let failure = server.failure {
-                        Text(failure)
-                            .nuvioText(NuvioTextStyles.bodyCompact)
-                            .foregroundStyle(colors.error)
-                    } else if let address = server.address {
-                        HStack(alignment: .top, spacing: NuvioTheme.spacing.xl) {
-                            qrCode(address)
-                            VStack(alignment: .leading, spacing: NuvioTheme.spacing.xs) {
-                                Text(L10n.text("settings.format_editor.or_type", fallback: "Or type this in a browser"))
-                                    .nuvioText(NuvioTextStyles.metadata)
-                                    .foregroundStyle(colors.textTertiary)
-                                Text(address)
-                                    .nuvioText(NuvioTextStyles.cardTitle)
-                                    .foregroundStyle(colors.textPrimary)
-                                    .monospacedDigit()
-                            }
-                        }
-                    } else {
-                        Text(L10n.text("settings.format_editor.starting", fallback: "Starting…"))
-                            .nuvioText(NuvioTextStyles.bodyCompact)
-                            .foregroundStyle(colors.textTertiary)
+        SettingsCard(title: L10n.text("settings.format_editor.edit_on_tv", fallback: "Edit stream format")) {
+            VStack(alignment: .leading, spacing: NuvioTheme.spacing.lg) {
+                TextField("Name template", text: $draftName)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                TextField("Description template", text: $draftDescription)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                HStack {
+                    Button("Save") {
+                        settings.debrid.streamTemplates = DebridStreamTemplates(name: draftName, description: draftDescription)
+                    }
+                    Button("Reset") {
+                        settings.debrid.streamTemplates = .default
+                        draftName = templates.name
+                        draftDescription = templates.description
                     }
                 }
-                .padding(NuvioTheme.spacing.lg)
             }
-
+            .padding(NuvioTheme.spacing.lg)
+        }
     }
 
     private var previewCard: some View {
@@ -93,48 +79,7 @@ struct StreamFormatEditorView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(NuvioTheme.spacing.lg)
                 // The preview is what a save is *for*, so it has to redraw when one lands.
-                .id(server.revision)
         }
     }
 
-    private var instructions: String {
-        """
-        This Apple TV is serving a page on your network. Scan the code with a phone on the same \
-        Wi-Fi, edit the name and description there, and save. The page closes with this screen.
-        """
-    }
-
-    private func qrCode(_ address: String) -> some View {
-        Group {
-            if let image = QRCodeRenderer.image(for: address) {
-                Image(uiImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: dp(200), height: dp(200))
-                    .padding(NuvioTheme.spacing.md)
-                    .background {
-                        RoundedRectangle(cornerRadius: NuvioTheme.radii.md, style: .continuous)
-                            .fill(.white)
-                    }
-            }
-        }
-    }
-
-    private func start() {
-        server.start(
-            // Rebuilt on every request, so a phone that reloads sees what the last save stored
-            // rather than what was on screen when this view opened.
-            page: { DebridFormatterPage.html(templates: templates, preview: preview) },
-            onSubmit: { fields in
-                if fields["action"] == "reset" {
-                    settings.debrid.streamTemplates = .default
-                    return
-                }
-                settings.debrid.streamTemplates = DebridStreamTemplates(
-                    name: fields["name"] ?? templates.name,
-                    description: fields["description"] ?? templates.description
-                )
-            }
-        )
-    }
 }
