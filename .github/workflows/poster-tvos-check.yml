@@ -23,6 +23,7 @@ jobs:
           struct StubColors {
               var textPrimary = Color.white, textSecondary = Color.white
               var textTertiary = Color.white, warning = Color.yellow
+              var secondary = Color.blue, error = Color.red
           }
           private struct StubColorKey: EnvironmentKey { static let defaultValue = StubColors() }
           extension EnvironmentValues {
@@ -30,7 +31,14 @@ jobs:
           }
           @Observable final class AppSettings {
               var layout = Layout()
+              var streamBadges = BadgeSettings()
+              var debrid = DebridSettings()
+              var app = AppearanceSettings()
               struct Layout { var customPosterUrlPattern = ""; var customPosterEnabledScreens: [String] = [] }
+              struct BadgeSettings { var rules = StreamBadgeRules() }
+              struct DebridSettings { var streamTemplates = DebridStreamTemplates.default; var activeResolver: Resolver? }
+              struct Resolver { var provider: Provider = .realDebrid }
+              struct AppearanceSettings { var customThemeAccentHex = "ffffff" }
           }
           enum CustomPosterScreen: String, CaseIterable {
               case sample
@@ -42,11 +50,13 @@ jobs:
               static func previews(pattern: String) -> [Preview] { [] }
           }
           enum L10n { static func text(_ key: String, fallback: String) -> String { fallback } }
-          enum NuvioTextStyles { static let display = 0, bodyCompact = 0, metadata = 0, cardTitle = 0 }
+          enum NuvioTextStyles { static let display = 0, bodyCompact = 0, metadata = 0, cardTitle = 0, button = 0 }
           extension View { func nuvioText(_ style: Int) -> some View { self } }
           enum NuvioTheme {
-              enum spacing { static let xxxl: CGFloat = 1, lg: CGFloat = 1, md: CGFloat = 1, sm: CGFloat = 1, xxs: CGFloat = 1, xs: CGFloat = 1 }
-              enum components { enum settings { static let rowGap: CGFloat = 1 } }
+              enum spacing { static let xxxl: CGFloat = 1, xl: CGFloat = 1, lg: CGFloat = 1, md: CGFloat = 1, sm: CGFloat = 1, xxs: CGFloat = 1, xs: CGFloat = 1 }
+              enum components { static let buttonHeight: CGFloat = 1; enum settings { static let rowGap: CGFloat = 1 } }
+              enum radii { static let md: CGFloat = 1, sm: CGFloat = 1 }
+              enum strokes { static let medium: CGFloat = 1 }
           }
           func dp(_ value: CGFloat) -> CGFloat { value }
           struct NuvioScreenBackground<Content: View>: View {
@@ -74,7 +84,41 @@ jobs:
               func remove(_ repository: PluginRepository) {}
               func setEnabled(_ enabled: Bool, repository: PluginRepository) {}
           }
+          struct StreamBadgeImport: Identifiable {
+              var id: String { sourceUrl }
+              var sourceUrl = ""; var isActive = false; var filters: [Int] = []; var enabledFilterCount = 0
+          }
+          struct StreamBadgeRules {
+              var hasImport = false; var imports: [StreamBadgeImport] = []
+              func upserting(_ entry: StreamBadgeImport, activate: Bool) -> Self { self }
+              func settingActive(_ url: String) -> Self { self }
+              func removing(_ url: String) -> Self { self }
+          }
+          enum StreamBadgeImporter { static func load(from: String) async throws -> StreamBadgeImport { StreamBadgeImport() } }
+          enum Provider { case realDebrid }
+          struct DebridStreamTemplates {
+              var name: String; var description: String
+              static let `default` = Self(name: "", description: "")
+              var resolved: Self { self }
+          }
+          enum DebridFormatterPage { static let sampleStream = 0 }
+          enum DebridStreamFormatter {
+              struct Rendered { var name = ""; var description = "" }
+              static func render(stream: Int, attributes: Int?, service: Provider, isCached: Bool, templates: DebridStreamTemplates) -> Rendered { Rendered() }
+          }
+          extension String { var nilIfBlank: String? { isEmpty ? nil : self } }
+          struct ThemeColorPalette {
+              var secondary = Color.blue, secondaryVariant = Color.blue, focusRing = Color.blue
+              var backgroundCard = Color.black, onSecondary = Color.white
+          }
+          enum CustomThemePalette {
+              static let defaultHex = "ffffff"
+              static func palette(accentHex: String) -> ThemeColorPalette { ThemeColorPalette() }
+              static func components(fromHex: String) -> Int? { 1 }
+              static func hex(_ value: Int) -> String { "ffffff" }
+          }
           SWIFT
           sdk="$(xcrun --sdk appletvsimulator --show-sdk-path)"
           xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" "$RUNNER_TEMP/PosterStub.swift" Sources/Features/Settings/CustomPosterView.swift
           xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" "$RUNNER_TEMP/PosterStub.swift" Sources/Data/RepositoryConfigChange.swift Sources/Features/Settings/RepositoryConfigView.swift
+          xcrun swiftc -typecheck -parse-as-library -target x86_64-apple-tvos18.0-simulator -sdk "$sdk" "$RUNNER_TEMP/PosterStub.swift" Sources/Features/Settings/StreamBadgeRulesView.swift Sources/Features/Settings/StreamFormatEditorView.swift Sources/Features/Settings/CustomThemeView.swift
