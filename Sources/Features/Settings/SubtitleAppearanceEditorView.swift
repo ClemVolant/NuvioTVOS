@@ -2,12 +2,13 @@ import SwiftUI
 
 /// Upstream's subtitle appearance editor (1.2.0-beta.1): every control that shapes a text
 /// subtitle, in their order, with a preview drawn by the same overlay the player uses — so what
-/// is set here is what plays. Fonts are imported from a phone through `LocalConfigServer`, as
-/// upstream's font page does.
+/// is set here is what plays. Fonts can be imported from a direct HTTPS link.
 struct SubtitleAppearanceEditorView: View {
     @Environment(\.nuvioColors) private var colors
     @Environment(AppSettings.self) private var settings
-    @State private var server = LocalConfigServer()
+    @State private var fontURL = ""
+    @State private var fontNotice: String?
+    @State private var fontTask: Task<Void, Never>?
     @State private var fonts = SubtitleFontStore.shared
 
     var body: some View {
@@ -37,8 +38,7 @@ struct SubtitleAppearanceEditorView: View {
             }
             .scrollClipDisabled()
         }
-        .task { startServer() }
-        .onDisappear { server.stop() }
+        .onDisappear { fontTask?.cancel() }
     }
 
     // MARK: Preview
@@ -235,60 +235,43 @@ struct SubtitleAppearanceEditorView: View {
     // MARK: Import
 
     private var importCard: some View {
-        SettingsCard(title: L10n.text("settings.sub_font_import", fallback: "Import from Phone")) {
+        SettingsCard(title: L10n.text("settings.sub_font_import_link", fallback: "Import font by HTTPS link")) {
             VStack(alignment: .leading, spacing: NuvioTheme.spacing.lg) {
-                Text(L10n.text(
-                    "settings.sub_font_import_desc",
-                    fallback: "Add a .ttf or .otf font up to 10 MB. Imported fonts stay on this TV."
-                ))
-                .nuvioText(NuvioTextStyles.bodyCompact)
-                .foregroundStyle(colors.textSecondary)
-                if let failure = server.failure {
-                    Text(failure)
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.error)
-                } else if let address = server.address {
-                    HStack(alignment: .top, spacing: NuvioTheme.spacing.xl) {
-                        if let image = QRCodeRenderer.image(for: address) {
-                            Image(uiImage: image)
-                                .interpolation(.none)
-                                .resizable()
-                                .frame(width: dp(200), height: dp(200))
-                                .padding(NuvioTheme.spacing.md)
-                                .background {
-                                    RoundedRectangle(cornerRadius: NuvioTheme.radii.md, style: .continuous).fill(.white)
-                                }
-                        }
-                        VStack(alignment: .leading, spacing: NuvioTheme.spacing.xs) {
-                            Text(L10n.text(
-                                "settings.sub_font_import_qr",
-                                fallback: "Scan with your phone to add a .ttf or .otf font"
-                            ))
-                            .nuvioText(NuvioTextStyles.metadata)
-                            .foregroundStyle(colors.textTertiary)
-                            Text(address)
-                                .nuvioText(NuvioTextStyles.cardTitle)
-                                .foregroundStyle(colors.textPrimary)
-                                .monospacedDigit()
+                Text("Enter a direct HTTPS link to a .ttf or .otf font, up to 10 MB. Redirects are not followed.")
+                    .nuvioText(NuvioTextStyles.bodyCompact)
+                    .foregroundStyle(colors.textSecondary)
+                TextField("https://…/font.ttf", text: $fontURL)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Button("Import") {
+                    guard fontTask == nil else { return }
+                    let requestedURL = fontURL
+                    fontTask = Task { @MainActor in
+                        defer { fontTask = nil }
+                        do {
+                            let result = try await SecureFontDownloader.download(requestedURL, maxBytes: SubtitleFonts.maxBytes)
+                            try Task.checkCancellation()
+                            _ = try SubtitleFontStore.shared.importFont(fileName: result.name, data: result.data)
+                            fontURL = ""
+                            fontNotice = "Font imported."
+                        } catch is CancellationError {
+                            return
+                        } catch let error as SecureFontDownloadError {
+                            if !Task.isCancelled { fontNotice = error.localizedDescription }
+                        } catch {
+                            if !Task.isCancelled { fontNotice = "The font could not be imported." }
                         }
                     }
-                } else {
-                    Text(L10n.text("settings.poster.starting", fallback: "Starting…"))
+                }
+                .disabled(fontTask != nil)
+                if let fontNotice {
+                    Text(fontNotice)
                         .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.textTertiary)
+                        .foregroundStyle(colors.textSecondary)
                 }
             }
             .padding(NuvioTheme.spacing.lg)
         }
-    }
-
-    private func startServer() {
-        server.start(
-            page: { SubtitleFontPage.html() },
-            upload: LocalConfigServer.Upload(path: "/api/font", maxBytes: SubtitleFonts.maxBytes) { name, data in
-                (try? SubtitleFontStore.shared.importFont(fileName: name, data: data)) != nil
-            }
-        )
     }
 
     /// An `#AARRGGBB` colour's opacity as a whole percentage, for the steppers.
