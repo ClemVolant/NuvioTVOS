@@ -45,7 +45,7 @@ jobs:
           enum NuvioTextStyles { static let display = 0, bodyCompact = 0, metadata = 0, cardTitle = 0 }
           extension View { func nuvioText(_ style: Int) -> some View { self } }
           enum NuvioTheme {
-              enum spacing { static let xxxl: CGFloat = 1, lg: CGFloat = 1, sm: CGFloat = 1, xxs: CGFloat = 1, xs: CGFloat = 1 }
+              enum spacing { static let xxxl: CGFloat = 1, lg: CGFloat = 1, md: CGFloat = 1, sm: CGFloat = 1, xxs: CGFloat = 1, xs: CGFloat = 1 }
               enum components { enum settings { static let rowGap: CGFloat = 1 } }
           }
           func dp(_ value: CGFloat) -> CGFloat { value }
