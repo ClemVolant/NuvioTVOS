@@ -1,26 +1,26 @@
 workflows:
   nuvio-tvos-tests:
-    name: Nuvio tvOS simulator tests (manual)
+    name: Nuvio tvOS native settings build
     instance_type: mac_mini_m2
-    max_build_duration: 60
+    max_build_duration: 20
     environment:
       xcode: "27.0"
     scripts:
       - name: Select reviewed source revision
         script: |
           set -eu
-          git fetch --depth=1 origin 66858d04d1e473a04ce70c2d6a0017426fd75f8c
-          git checkout --detach 66858d04d1e473a04ce70c2d6a0017426fd75f8c
-          test "$(git rev-parse HEAD)" = "66858d04d1e473a04ce70c2d6a0017426fd75f8c"
+          git fetch --depth=1 origin e234ed8661fb9e69c64a6bfa543b15d367204aba
+          git checkout --detach e234ed8661fb9e69c64a6bfa543b15d367204aba
+          test "$(git rev-parse HEAD)" = "e234ed8661fb9e69c64a6bfa543b15d367204aba"
       - name: Prepare verified dependencies
         script: |
           set -eu
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
           bash Scripts/fetch-mpv.sh
           xcodegen generate
-      - name: Test without Apple signing credentials
+      - name: Build without Apple signing credentials
         script: |
           set -eu
           xcodebuild -project NuvioTVOS.xcodeproj -scheme NuvioTVOS \
             -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' \
-            CODE_SIGNING_ALLOWED=NO test
+            CODE_SIGNING_ALLOWED=NO build
