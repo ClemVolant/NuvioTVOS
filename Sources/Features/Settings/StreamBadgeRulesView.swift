@@ -1,15 +1,12 @@
 import SwiftUI
 
-/// Hands badge-rule management to a phone.
-///
-/// The thing being typed is a URL, and the thing being read back is a list of packs — neither is
-/// remote-control work. The television serves the page, shows a QR pointing at itself, and mirrors
-/// what the phone did so the viewer can see it landed without picking the phone back up.
+/// Manages badge packs directly on the television.
 struct StreamBadgeRulesView: View {
     @Environment(\.nuvioColors) private var colors
     @Environment(AppSettings.self) private var settings
 
-    @State private var server = LocalConfigServer()
+    @State private var packURL = ""
+    @State private var processing = false
     /// What the last submission did, shown on both screens. Held here rather than in the page so
     /// the television says the same thing the phone does.
     @State private var notice: String?
@@ -31,41 +28,17 @@ struct StreamBadgeRulesView: View {
             }
             .scrollClipDisabled()
         }
-        .task { start() }
-        .onDisappear { server.stop() }
     }
 
     private var editorCard: some View {
-        SettingsCard(title: L10n.text("settings.badges.manage_on_phone", fallback: "Manage on a phone")) {
+        SettingsCard(title: L10n.text("settings.badges.add_on_tv", fallback: "Add a badge pack")) {
             VStack(alignment: .leading, spacing: NuvioTheme.spacing.lg) {
-                Text(instructions)
-                    .nuvioText(NuvioTextStyles.bodyCompact)
-                    .foregroundStyle(colors.textSecondary)
-                    .frame(maxWidth: dp(620), alignment: .leading)
-
-                if let failure = server.failure {
-                    Text(failure)
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.error)
-                } else if let address = server.address {
-                    HStack(alignment: .top, spacing: NuvioTheme.spacing.xl) {
-                        qrCode(address)
-                        VStack(alignment: .leading, spacing: NuvioTheme.spacing.xs) {
-                            Text(L10n.text("settings.badges.or_type", fallback: "Or type this in a browser"))
-                                .nuvioText(NuvioTextStyles.metadata)
-                                .foregroundStyle(colors.textTertiary)
-                            Text(address)
-                                .nuvioText(NuvioTextStyles.cardTitle)
-                                .foregroundStyle(colors.textPrimary)
-                                .monospacedDigit()
-                        }
-                    }
-                } else {
-                    Text(L10n.text("settings.badges.starting", fallback: "Starting…"))
-                        .nuvioText(NuvioTextStyles.bodyCompact)
-                        .foregroundStyle(colors.textTertiary)
+                TextField("https://…", text: $packURL)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Button(L10n.text("settings.badges.import", fallback: "Import")) {
+                    Task { await handle(["action": "import", "url": packURL]) }
                 }
-
                 if let notice {
                     Text(notice)
                         .nuvioText(NuvioTextStyles.bodyCompact)
@@ -89,6 +62,13 @@ struct StreamBadgeRulesView: View {
                             Text(summary(for: entry))
                                 .nuvioText(NuvioTextStyles.metadata)
                                 .foregroundStyle(entry.isActive ? colors.secondary : colors.textTertiary)
+                            HStack {
+                                if !entry.isActive {
+                                    Button("Apply") { Task { await handle(["action": "activate", "url": entry.sourceUrl]) } }
+                                }
+                                Button("Refresh") { Task { await handle(["action": "refresh", "url": entry.sourceUrl]) } }
+                                Button("Remove") { Task { await handle(["action": "remove", "url": entry.sourceUrl]) } }
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -99,8 +79,6 @@ struct StreamBadgeRulesView: View {
                 }
             }
             .padding(NuvioTheme.spacing.lg)
-            // The list is what a submission changes, so it has to redraw when one lands.
-            .id(server.revision)
         }
     }
 
@@ -112,38 +90,10 @@ struct StreamBadgeRulesView: View {
         return entry.isActive ? "Applied · \(count)\(enabled)" : "\(count)\(enabled)"
     }
 
-    private var instructions: String {
-        """
-        This Apple TV is serving a page on your network. Scan the code with a phone on the same \
-        Wi-Fi to add a badge pack, choose which one applies, or remove one. The page closes with \
-        this screen.
-        """
-    }
-
-    private func qrCode(_ address: String) -> some View {
-        Group {
-            if let image = QRCodeRenderer.image(for: address) {
-                Image(uiImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: dp(200), height: dp(200))
-                    .padding(NuvioTheme.spacing.md)
-                    .background {
-                        RoundedRectangle(cornerRadius: NuvioTheme.radii.md, style: .continuous)
-                            .fill(.white)
-                    }
-            }
-        }
-    }
-
-    private func start() {
-        server.start(
-            page: { StreamBadgeRulesPage.html(rules: rules, notice: notice) },
-            onSubmit: { fields in await handle(fields) }
-        )
-    }
-
     private func handle(_ fields: [String: String]) async {
+        guard !processing else { return }
+        processing = true
+        defer { processing = false }
         let url = fields["url"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         switch fields["action"] {
